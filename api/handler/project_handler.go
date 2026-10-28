@@ -50,7 +50,7 @@ func (h *ProjectHandler) requireToken(c *gin.Context) *oauth2.Token {
 	return token
 }
 
-// handleDriveError traduit les erreurs Drive (token expiré…) en réponses HTTP
+// handleDriveError traduit les erreurs Drive (token expiré, réseau, DNS…) en réponses HTTP claires
 func (h *ProjectHandler) handleDriveError(c *gin.Context, err error) {
 	errStr := err.Error()
 	if strings.Contains(errStr, "invalid_grant") || strings.Contains(errStr, "token has been expired") {
@@ -59,6 +59,14 @@ func (h *ProjectHandler) handleDriveError(c *gin.Context, err error) {
 		}
 		c.SetCookie(utils.SessionCookieName, "", -1, "/", "", false, true)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Votre session Google a expiré. Veuillez vous reconnecter.", "needs_reauth": true})
+		return
+	}
+	if strings.Contains(errStr, "insufficient") || strings.Contains(errStr, "403") {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Accès Google Drive non autorisé. Reconnectez-vous en cochant la case Google Drive.", "needs_reauth": true})
+		return
+	}
+	if strings.Contains(errStr, "lookup") || strings.Contains(errStr, "server misbehaving") || strings.Contains(errStr, "connection refused") || strings.Contains(errStr, "no such host") {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Connexion à Google Drive temporairement interrompue (problème réseau ou DNS). Veuillez vérifier votre connexion Internet et actualiser."})
 		return
 	}
 	c.JSON(http.StatusBadGateway, gin.H{"error": fmt.Sprintf("Erreur Google Drive : %v", err)})

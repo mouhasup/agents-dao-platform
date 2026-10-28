@@ -417,9 +417,22 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           )}
 
           {error && (
-            <div className="flex gap-3 p-4 bg-rose-50 border border-rose-200 rounded-2xl text-sm text-rose-800">
-              <AlertTriangle size={18} className="shrink-0 mt-0.5" />
-              <span>{error}</span>
+            <div className="flex items-center justify-between gap-3 p-4 bg-rose-50 border border-rose-200 rounded-2xl text-sm text-rose-800">
+              <div className="flex items-center gap-3">
+                <AlertTriangle size={18} className="shrink-0" />
+                <span className="break-words">{error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  fetchDocs();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-rose-300 hover:bg-rose-100 text-rose-800 text-xs font-bold transition-colors cursor-pointer shrink-0"
+              >
+                <RotateCw size={13} />
+                <span>Réessayer</span>
+              </button>
             </div>
           )}
 
