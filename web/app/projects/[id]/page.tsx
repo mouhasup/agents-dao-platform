@@ -4,7 +4,8 @@ import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import AnalysisResults from "@/components/dashboard/AnalysisResults";
 import TechnicalOfferEditor from "@/components/dashboard/TechnicalOfferEditor";
-import { Project, ConsolidatedAnalysis, DriveDocument, ProjectTask, ComplianceCheckResult, TechnicalOfferData, CompanyDocument } from "@/components/dashboard/types";
+import FinancialOfferEditor from "@/components/dashboard/FinancialOfferEditor";
+import { Project, ConsolidatedAnalysis, DriveDocument, ProjectTask, ComplianceCheckResult, TechnicalOfferData, FinancialOfferData, CompanyDocument } from "@/components/dashboard/types";
 import {
   ArrowLeft,
   ExternalLink,
@@ -29,6 +30,7 @@ import {
   Check,
   AlertCircle,
   Calendar,
+  Coins,
 } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
@@ -66,8 +68,8 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const [starting, setStarting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Onglets & Contrôle de conformité RAG & Offre Technique
-  const [activeTab, setActiveTab] = useState<"compliance" | "technical" | "analysis">("compliance");
+  // Onglets & Contrôle de conformité RAG & Offre Technique & Financière
+  const [activeTab, setActiveTab] = useState<"compliance" | "technical" | "financial" | "analysis">("compliance");
   const [compliance, setCompliance] = useState<ComplianceCheckResult | null>(null);
   const [complianceLoading, setComplianceLoading] = useState(false);
   const [copyingDocs, setCopyingDocs] = useState(false);
@@ -76,6 +78,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const [movingToWorkspace, setMovingToWorkspace] = useState(false);
   const [moveSuccess, setMoveSuccess] = useState(false);
   const [technicalOffer, setTechnicalOffer] = useState<TechnicalOfferData | null>(null);
+  const [financialOffer, setFinancialOffer] = useState<FinancialOfferData | null>(null);
   const [companyDocs, setCompanyDocs] = useState<CompanyDocument[]>([]);
 
   const analyzing = project?.statut === "EN_ANALYSE" || starting;
@@ -132,6 +135,17 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     }
   }, [projectId]);
 
+  const fetchFinancialOffer = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/api/projects/${projectId}/financial-offer`, { credentials: "include" });
+      if (res.ok) {
+        setFinancialOffer(await res.json());
+      }
+    } catch (err) {
+      console.error("Erreur récupération offre financière:", err);
+    }
+  }, [projectId]);
+
   const fetchCompanyDocs = useCallback(async () => {
     try {
       const res = await fetch(`${API}/api/company`, { credentials: "include" });
@@ -147,8 +161,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     fetchDocs();
     fetchCompliance();
     fetchTechnicalOffer();
+    fetchFinancialOffer();
     fetchCompanyDocs();
-  }, [fetchProject, fetchDocs, fetchCompliance, fetchTechnicalOffer, fetchCompanyDocs]);
+  }, [fetchProject, fetchDocs, fetchCompliance, fetchTechnicalOffer, fetchFinancialOffer, fetchCompanyDocs]);
 
   // Polling pendant l'analyse
   useEffect(() => {
@@ -565,6 +580,25 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             </button>
 
             <button
+              onClick={() => setActiveTab("financial")}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                activeTab === "financial"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "bg-white text-slate-600 hover:text-slate-900 border border-slate-200"
+              }`}
+            >
+              <Coins size={16} />
+              <span>Offre Financière (BPU / DQE)</span>
+              {financialOffer && financialOffer.total_ttc > 0 && (
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
+                  activeTab === "financial" ? "bg-white/20 text-white" : "bg-emerald-50 text-emerald-700 font-bold border border-emerald-200"
+                }`}>
+                  {new Intl.NumberFormat("fr-FR").format(Math.round(financialOffer.total_ttc))} FCFA
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={() => setActiveTab("analysis")}
               className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 activeTab === "analysis"
@@ -609,6 +643,21 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             ) : (
               <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-xs text-slate-400 animate-pulse">
                 Chargement de l'offre technique...
+              </div>
+            )
+          ) : activeTab === "financial" ? (
+            financialOffer ? (
+              <FinancialOfferEditor
+                projectId={projectId}
+                data={financialOffer}
+                onRefresh={async () => {
+                  await fetchFinancialOffer();
+                  await fetchProject();
+                }}
+              />
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-xs text-slate-400 animate-pulse">
+                Chargement de l'offre financière...
               </div>
             )
           ) : activeTab === "analysis" ? (

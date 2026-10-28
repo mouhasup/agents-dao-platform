@@ -14,6 +14,6 @@ type HandlerManager struct {
 func NewHandlerManager(sm *service.ServiceManager, cfg *config.AppConfig) *HandlerManager {
 	return &HandlerManager{
 		Auth:    NewAuthHandler(sm.Auth, sm.Session, cfg.FrontendURL),
-		Project: NewProjectHandler(sm.Project, sm.Drive, sm.Analysis, sm.Session, sm.Technical, sm.Agent),
+		Project: NewProjectHandler(sm.Project, sm.Drive, sm.Analysis, sm.Session, sm.Technical, sm.Financial, sm.Agent),
 	}
 }

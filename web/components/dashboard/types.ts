@@ -195,3 +195,35 @@ export interface TechnicalOfferData {
   drive_folder_url?: string;
   last_exported_at?: string;
 }
+
+export interface FinancialItem {
+  numero_prix: string;
+  designation: string;
+  unite: string;
+  quantite: number;
+  prix_unitaire: number;
+  prix_total_ht: number;
+  prix_lettres?: string;
+}
+
+export interface FinancialChapter {
+  numero: string;
+  titre: string;
+  items: FinancialItem[];
+  total_chapitre_ht: number;
+}
+
+export interface FinancialOfferData {
+  project_id: string;
+  titre: string;
+  devise: string;
+  taux_tva: number;
+  total_ht: number;
+  total_tva: number;
+  total_ttc: number;
+  total_ttc_lettres?: string;
+  chapitres: FinancialChapter[];
+  drive_file_id?: string;
+  drive_file_url?: string;
+  last_exported_at?: string;
+}

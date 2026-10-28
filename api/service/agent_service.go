@@ -280,6 +280,42 @@ var CVParserSchema = &genai.Schema{
 	Required: []string{"nom_complet", "specialite_principale", "resume_analytique"},
 }
 
+// FinancialOfferSchema : schéma pour l'extraction structurée du BPU et DQE depuis les pièces du DAO
+var FinancialOfferSchema = &genai.Schema{
+	Type: genai.TypeObject,
+	Properties: map[string]*genai.Schema{
+		"titre":    {Type: genai.TypeString, Description: "Titre du projet ou intitulé du marché"},
+		"devise":   {Type: genai.TypeString, Description: "Devise monétaire (ex: 'FCFA')"},
+		"taux_tva": {Type: genai.TypeNumber, Description: "Taux de TVA applicable en pourcentage (ex: 18.0)"},
+		"chapitres": {
+			Type: genai.TypeArray,
+			Items: &genai.Schema{
+				Type: genai.TypeObject,
+				Properties: map[string]*genai.Schema{
+					"numero": {Type: genai.TypeString, Description: "Numéro ou code du chapitre (ex: 'CHAPITRE 1', 'LOT 1')"},
+					"titre":  {Type: genai.TypeString, Description: "Titre du chapitre (ex: 'INSTALLATION DE CHANTIER')"},
+					"items": {
+						Type: genai.TypeArray,
+						Items: &genai.Schema{
+							Type: genai.TypeObject,
+							Properties: map[string]*genai.Schema{
+								"numero_prix":   {Type: genai.TypeString, Description: "Numéro du prix ou code article (ex: '101', '1.1')"},
+								"designation":   {Type: genai.TypeString, Description: "Désignation claire et précise des travaux ou fournitures"},
+								"unite":         {Type: genai.TypeString, Description: "Unité de mesure (ex: 'm2', 'm3', 'ml', 'u', 'fft', 'ens')"},
+								"quantite":      {Type: genai.TypeNumber, Description: "Quantité prescrite au devis estimatif du DAO"},
+								"prix_unitaire": {Type: genai.TypeNumber, Description: "Prix unitaire estimatif ou 0 si non renseigné"},
+							},
+							Required: []string{"numero_prix", "designation", "unite", "quantite"},
+						},
+					},
+				},
+				Required: []string{"numero", "titre", "items"},
+			},
+		},
+	},
+	Required: []string{"chapitres"},
+}
+
 func (s *agentService) ExecuteAgentTask(ctx context.Context, agent AgentConfig, docs []Document, userInstruction string) (string, error) {
 	client, err := s.getClient(ctx)
 	if err != nil {

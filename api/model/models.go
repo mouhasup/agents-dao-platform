@@ -31,6 +31,7 @@ type Project struct {
 	AnalyseError        string        `json:"analyse_error" gorm:"type:text"`
 	AnalysedAt          *time.Time    `json:"analysed_at"`
 	MemoireTechniqueJSON string       `json:"memoire_technique_json" gorm:"type:text"` // Mémoire technique et offre technique rédigée
+	OffreFinanciereJSON  string       `json:"offre_financiere_json" gorm:"type:text"`  // BPU, DQE et chiffrage financier récapitulatif
 	CreatedAt           time.Time     `json:"created_at"`
 	UpdatedAt           time.Time     `json:"updated_at"`
 
@@ -154,4 +155,39 @@ type TechnicalOfferData struct {
 	DriveFileID    string                 `json:"drive_file_id,omitempty"`
 	DriveFileURL   string                 `json:"drive_folder_url,omitempty"`
 	LastExportedAt *time.Time             `json:"last_exported_at,omitempty"`
+}
+
+// FinancialItem représente une ligne élémentaire du BPU / DQE
+type FinancialItem struct {
+	NumeroPrix   string  `json:"numero_prix"`   // ex: "101", "1.1"
+	Designation  string  `json:"designation"`   // ex: "Fourniture et pose de pavés autobloquants"
+	Unite        string  `json:"unite"`         // ex: "m2", "m3", "ml", "u", "fft"
+	Quantite     float64 `json:"quantite"`      // Quantité prévue
+	PrixUnitaire float64 `json:"prix_unitaire"` // Prix unitaire en FCFA HT
+	PrixTotalHT  float64 `json:"prix_total_ht"` // Quantite * PrixUnitaire
+	PrixLettres  string  `json:"prix_lettres,omitempty"`
+}
+
+// FinancialChapter représente un chapitre ou lot du devis quantitatif et estimatif
+type FinancialChapter struct {
+	Numero          string          `json:"numero"` // ex: "CHAPITRE 1"
+	Titre           string          `json:"titre"`  // ex: "INSTALLATION ET REPLI DU CHANTIER"
+	Items           []FinancialItem `json:"items"`
+	TotalChapitreHT float64         `json:"total_chapitre_ht"`
+}
+
+// FinancialOfferData représente l'état consolidé de l'offre financière (BPU & DQE)
+type FinancialOfferData struct {
+	ProjectID       string             `json:"project_id"`
+	Titre           string             `json:"titre"`
+	Devise          string             `json:"devise"`   // "FCFA"
+	TauxTVA         float64            `json:"taux_tva"` // 18.0
+	TotalHT         float64            `json:"total_ht"`
+	TotalTVA        float64            `json:"total_tva"`
+	TotalTTC        float64            `json:"total_ttc"`
+	TotalTTCLettres string             `json:"total_ttc_lettres,omitempty"`
+	Chapitres       []FinancialChapter `json:"chapitres"`
+	DriveFileID     string             `json:"drive_file_id,omitempty"`
+	DriveFileURL    string             `json:"drive_file_url,omitempty"`
+	LastExportedAt  *time.Time         `json:"last_exported_at,omitempty"`
 }

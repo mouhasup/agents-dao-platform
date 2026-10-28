@@ -25,16 +25,18 @@ type ProjectHandler struct {
 	analysis     service.AnalysisService
 	sessions     service.SessionRepository
 	technical    service.TechnicalOfferService
+	financial    service.FinancialOfferService
 	agentService service.AgentService
 }
 
-func NewProjectHandler(repo service.ProjectRepository, ds service.DriveService, an service.AnalysisService, sessions service.SessionRepository, tech service.TechnicalOfferService, agent service.AgentService) *ProjectHandler {
+func NewProjectHandler(repo service.ProjectRepository, ds service.DriveService, an service.AnalysisService, sessions service.SessionRepository, tech service.TechnicalOfferService, fin service.FinancialOfferService, agent service.AgentService) *ProjectHandler {
 	return &ProjectHandler{
 		projectRepo:  repo,
 		driveService: ds,
 		analysis:     an,
 		sessions:     sessions,
 		technical:    tech,
+		financial:    fin,
 		agentService: agent,
 	}
 }
@@ -1915,5 +1917,91 @@ func (h *ProjectHandler) ProposeMateriel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message":  "Équipements et matériels proposés avec succès par l'agent IA",
 		"materiel": materiel,
+	})
+}
+
+// ==========================================
+// OFFRE FINANCIÈRE (BPU & DQE EXCEL)
+// ==========================================
+
+// GetFinancialOffer gère GET /api/projects/:id/financial-offer
+func (h *ProjectHandler) GetFinancialOffer(c *gin.Context) {
+	data, err := h.financial.GetFinancialOffer(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Erreur récupération offre financière: %v", err)})
+		return
+	}
+	c.JSON(http.StatusOK, data)
+}
+
+// ExtractFinancialOffer gère POST /api/projects/:id/financial-offer/extract
+func (h *ProjectHandler) ExtractFinancialOffer(c *gin.Context) {
+	token := h.requireToken(c)
+	if token == nil {
+		return
+	}
+
+	data, err := h.financial.ExtractFinancialOfferFromDAO(c.Request.Context(), token, c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Erreur extraction IA du BPU/DQE: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Cadre du BPU et DQE extrait avec succès depuis les pièces du DAO !",
+		"data":    data,
+	})
+}
+
+// SaveFinancialOffer gère POST /api/projects/:id/financial-offer/save
+func (h *ProjectHandler) SaveFinancialOffer(c *gin.Context) {
+	var data model.FinancialOfferData
+	if err := c.ShouldBindJSON(&data); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Données financières invalides"})
+		return
+	}
+
+	if err := h.financial.SaveFinancialOffer(c.Request.Context(), c.Param("id"), &data); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Erreur sauvegarde chiffrage: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Chiffrage financier sauvegardé avec succès",
+		"data":    data,
+	})
+}
+
+// DownloadFinancialOfferXlsx gère GET /api/projects/:id/financial-offer/download-excel
+func (h *ProjectHandler) DownloadFinancialOfferXlsx(c *gin.Context) {
+	xlsxBytes, fileName, err := h.financial.GenerateXlsx(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Erreur génération classeur Excel: %v", err)})
+		return
+	}
+
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", fileName))
+	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	c.Header("Content-Length", fmt.Sprintf("%d", len(xlsxBytes)))
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsxBytes)
+}
+
+// ExportFinancialOfferToDrive gère POST /api/projects/:id/financial-offer/export-drive
+func (h *ProjectHandler) ExportFinancialOfferToDrive(c *gin.Context) {
+	token := h.requireToken(c)
+	if token == nil {
+		return
+	}
+
+	fileID, fileURL, err := h.financial.ExportFinancialOfferToDrive(c.Request.Context(), token, c.Param("id"))
+	if err != nil {
+		h.handleDriveError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":  "Classeur Excel BPU & DQE exporté avec succès dans 04_Offre_Financiere sur Google Drive.",
+		"file_id":  fileID,
+		"file_url": fileURL,
 	})
 }

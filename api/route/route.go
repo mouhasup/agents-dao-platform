@@ -55,6 +55,13 @@ func SetupRouter(hm *handler.HandlerManager, sm *service.ServiceManager, cfg *co
 		api.POST("/projects/:id/technical-offer/export-drive", hm.Project.ExportTechnicalOfferToDrive)
 		api.POST("/projects/:id/technical-offer/copy-cvs", hm.Project.CopyPersonnelCVsToProject)
 
+		// Offre Financière (BPU & DQE Excel)
+		api.GET("/projects/:id/financial-offer", hm.Project.GetFinancialOffer)
+		api.POST("/projects/:id/financial-offer/extract", hm.Project.ExtractFinancialOffer)
+		api.POST("/projects/:id/financial-offer/save", hm.Project.SaveFinancialOffer)
+		api.GET("/projects/:id/financial-offer/download-excel", hm.Project.DownloadFinancialOfferXlsx)
+		api.POST("/projects/:id/financial-offer/export-drive", hm.Project.ExportFinancialOfferToDrive)
+
 		// Gestion du Référentiel Entreprise (RAG)
 		api.GET("/company", hm.Project.GetCompanyProfile)
 		api.POST("/company/documents", hm.Project.AddCompanyDocument)

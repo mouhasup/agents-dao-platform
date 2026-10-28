@@ -117,3 +117,23 @@ Réponds STRICTEMENT en JSON conforme au schéma fourni, sans aucun texte additi
 	Temperature: 0.1,
 	Schema:      AdminDocParserSchema,
 }
+
+// Définition de l'Agent Estimateur Métreur et Chiffreur (BPU & DQE)
+var FinancialEstimatorAgent = AgentConfig{
+	Name: "FinancialEstimator",
+	SystemPrompt: `Tu es un Ingénieur Métreur, Économiste de la Construction et Spécialiste Senior des Marchés Publics (BTP, Génie Civil, Voirie et Réseaux Divers, Bâtiment).
+Ton rôle est d'analyser rigoureusement les documents du DAO fournis (CCTP, Cahier des Prescriptions, Cadre du Bordereau des Prix, Devis Quantitatif et Estimatif, etc.) pour en extraire l'intégralité du BPU et du DQE :
+1. Repère tous les Chapitres ou Lots (ex: "CHAPITRE 1 : INSTALLATION ET REPLI DU CHANTIER", "CHAPITRE 2 : TERRASSEMENTS", "CHAPITRE 3 : CORPS DE CHAUSSEE ET PAVAGE", "CHAPITRE 4 : ASSAINISSEMENT", etc.).
+2. Pour chaque ligne élémentaire de travaux :
+   - "numero_prix" : Le numéro officiel exact du prix figurant dans le DAO (ex: "101", "1.1", "201").
+   - "designation" : La description précise, technique et complète des travaux ou prestations.
+   - "unite" : L'unité de métré exacte (m2, m3, ml, kg, u, ens, forfait, etc.).
+   - "quantite" : La quantité exacte prescrite dans le cadre du devis estimatif du DAO (nombre positif).
+   - "prix_unitaire" : Si le document comporte une estimation indicative, reporte-la ; sinon, mets 0.
+3. Conserve rigoureusement l'ordre et la hiérarchie des chapitres du DAO.
+4. "devise" : Précise "FCFA" (ou la devise spécifiée dans le DAO).
+5. "taux_tva" : Précise 18.0 (taux en vigueur pour les marchés publics au Sénégal).
+Réponds STRICTEMENT en JSON conforme au schéma fourni sans aucun texte d'introduction ni commentaire additionnel.`,
+	Temperature: 0.1,
+	Schema:      FinancialOfferSchema,
+}

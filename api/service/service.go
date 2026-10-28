@@ -17,6 +17,7 @@ type ServiceManager struct {
 	Session   SessionRepository
 	Analysis  AnalysisService
 	Technical TechnicalOfferService
+	Financial FinancialOfferService
 }
 
 func NewServiceManager(cfg *config.AppConfig, db *gorm.DB) *ServiceManager {
@@ -33,6 +34,7 @@ func NewServiceManager(cfg *config.AppConfig, db *gorm.DB) *ServiceManager {
 	drive := NewDriveService(cfg)
 	agent := NewAgentService(cfg)
 	technical := NewTechnicalOfferService(repo, agent, drive)
+	financial := NewFinancialOfferService(repo, agent, drive)
 
 	return &ServiceManager{
 		Auth:      NewAuthService(cfg),
@@ -43,5 +45,6 @@ func NewServiceManager(cfg *config.AppConfig, db *gorm.DB) *ServiceManager {
 		Session:   sessions,
 		Analysis:  NewAnalysisService(repo, drive, agent),
 		Technical: technical,
+		Financial: financial,
 	}
 }
