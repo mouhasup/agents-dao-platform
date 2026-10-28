@@ -223,6 +223,7 @@ export interface FinancialOfferData {
   total_ttc: number;
   total_ttc_lettres?: string;
   chapitres: FinancialChapter[];
+  source_document?: string;
   drive_file_id?: string;
   drive_file_url?: string;
   last_exported_at?: string;

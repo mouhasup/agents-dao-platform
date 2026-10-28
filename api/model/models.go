@@ -187,6 +187,7 @@ type FinancialOfferData struct {
 	TotalTTC        float64            `json:"total_ttc"`
 	TotalTTCLettres string             `json:"total_ttc_lettres,omitempty"`
 	Chapitres       []FinancialChapter `json:"chapitres"`
+	SourceDocument  string             `json:"source_document,omitempty"` // Document DAO source ayant servi à l'extraction
 	DriveFileID     string             `json:"drive_file_id,omitempty"`
 	DriveFileURL    string             `json:"drive_file_url,omitempty"`
 	LastExportedAt  *time.Time         `json:"last_exported_at,omitempty"`

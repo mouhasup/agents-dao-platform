@@ -259,7 +259,7 @@ func buildDQESheetXML(project *model.Project, company *model.CompanyProfile, dat
     <c r="D%d" s="3" t="inlineStr"><is><t>QUANTITE</t></is></c>
     <c r="E%d" s="3" t="inlineStr"><is><t>PRIX UNITAIRE (HT)</t></is></c>
     <c r="F%d" s="3" t="inlineStr"><is><t>MONTANT TOTAL (HT)</t></is></c>
-  </row>`, row, row, row, row, row, row))
+  </row>`, row, row, row, row, row, row, row))
 	row++
 
 	var chapterSubtotalCells []string
@@ -350,7 +350,7 @@ func buildDQESheetXML(project *model.Project, company *model.CompanyProfile, dat
     <c r="D%d" s="10"/>
     <c r="E%d" s="10"/>
     <c r="F%d" s="10"><f>%s</f><v>%.0f</v></c>
-  </row>`, row, row, row, row, row, row, totalHTFormula, data.TotalHT))
+  </row>`, row, row, row, row, row, row, row, totalHTFormula, data.TotalHT))
 	row++
 
 	// 2. TVA 18%
@@ -373,7 +373,7 @@ func buildDQESheetXML(project *model.Project, company *model.CompanyProfile, dat
     <c r="D%d" s="10"/>
     <c r="E%d" s="10"/>
     <c r="F%d" s="10"><f>F%d+F%d</f><v>%.0f</v></c>
-  </row>`, row, row, row, row, row, row, htRow, tvaRow, data.TotalTTC))
+  </row>`, row, row, row, row, row, row, row, htRow, tvaRow, data.TotalTTC))
 	row++
 
 	sb.WriteString(`</sheetData></worksheet>`)
@@ -422,7 +422,7 @@ func buildBPUSheetXML(project *model.Project, company *model.CompanyProfile, dat
     <c r="C%d" s="3" t="inlineStr"><is><t>UNITE</t></is></c>
     <c r="D%d" s="3" t="inlineStr"><is><t>PRIX UNITAIRE (EN CHIFFRES HT)</t></is></c>
     <c r="E%d" s="3" t="inlineStr"><is><t>PRIX UNITAIRE (EN TOUTES LETTRES HT)</t></is></c>
-  </row>`, row, row, row, row, row))
+  </row>`, row, row, row, row, row, row))
 	row++
 
 	for chapIdx, chap := range data.Chapitres {
@@ -508,7 +508,7 @@ func buildRecapSheetXML(project *model.Project, company *model.CompanyProfile, d
     <c r="A%d" s="3" t="inlineStr"><is><t>NUMERO</t></is></c>
     <c r="B%d" s="3" t="inlineStr"><is><t>INTITULE DU LOT OU CHAPITRE</t></is></c>
     <c r="C%d" s="3" t="inlineStr"><is><t>MONTANT TOTAL HORS TAXES (FCFA)</t></is></c>
-  </row>`, row, row, row))
+  </row>`, row, row, row, row))
 	row++
 
 	firstChapRow := row

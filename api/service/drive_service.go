@@ -18,6 +18,7 @@ type DriveService interface {
 	ListFolderFiles(ctx context.Context, token *oauth2.Token, folderID string) ([]*drive.File, error)
 	ListFolders(ctx context.Context, token *oauth2.Token, parentID string, search string) ([]*drive.File, error)
 	GetFolder(ctx context.Context, token *oauth2.Token, folderID string) (*drive.File, error)
+	GetFile(ctx context.Context, token *oauth2.Token, fileID string) (*drive.File, error)
 	DownloadFile(ctx context.Context, token *oauth2.Token, fileID string) ([]byte, string, error)
 	CreateFolder(ctx context.Context, token *oauth2.Token, name string, parentFolderID string) (*drive.File, error)
 	CreateProjectTree(ctx context.Context, token *oauth2.Token, rootFolderName string, parentID string) (string, map[string]string, error)
@@ -123,6 +124,25 @@ func (s *driveService) GetFolder(ctx context.Context, token *oauth2.Token, folde
 
 	if file.MimeType != "application/vnd.google-apps.folder" {
 		return nil, fmt.Errorf("l'élément sélectionné n'est pas un dossier")
+	}
+
+	return file, nil
+}
+
+// GetFile récupère les métadonnées d'un fichier Drive précis par son identifiant
+func (s *driveService) GetFile(ctx context.Context, token *oauth2.Token, fileID string) (*drive.File, error) {
+	srv, err := s.getClient(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+
+	file, err := srv.Files.Get(fileID).
+		SupportsAllDrives(true).
+		Fields("id, name, mimeType, webViewLink, parents").
+		Context(ctx).
+		Do()
+	if err != nil {
+		return nil, fmt.Errorf("impossible de trouver le fichier Drive (%s) : %v", fileID, err)
 	}
 
 	return file, nil

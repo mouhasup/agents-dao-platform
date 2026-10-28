@@ -5,6 +5,7 @@ import {
   FinancialOfferData,
   FinancialChapter,
   FinancialItem,
+  DriveDocument,
 } from "./types";
 import {
   Coins,
@@ -23,21 +24,27 @@ import {
   ChevronRight,
   Calculator,
   Percent,
+  FileText,
+  FileCheck,
+  FileSearch,
 } from "lucide-react";
 
 interface FinancialOfferEditorProps {
   projectId: string;
   data: FinancialOfferData;
+  docs?: DriveDocument[];
   onRefresh: () => Promise<void>;
 }
 
 export default function FinancialOfferEditor({
   projectId,
   data: initialData,
+  docs = [],
   onRefresh,
 }: FinancialOfferEditorProps) {
   const [data, setData] = useState<FinancialOfferData>(initialData);
   const [viewMode, setViewMode] = useState<"DQE" | "BPU">("DQE");
+  const [selectedFileId, setSelectedFileId] = useState<string>("auto");
   const [saving, setSaving] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [exportingDrive, setExportingDrive] = useState(false);
@@ -138,9 +145,36 @@ export default function FinancialOfferEditor({
     setCollapsedChapters((prev) => ({ ...prev, [chapId]: !prev[chapId] }));
   };
 
+  const isQuotationDoc = (name: string) => {
+    const l = name.toLowerCase();
+    return (
+      l.includes("dqe") ||
+      l.includes("bpu") ||
+      l.includes("devis") ||
+      l.includes("bordereau") ||
+      l.includes("quantitatif") ||
+      l.includes("estimatif") ||
+      l.includes("cadre") ||
+      l.includes("chiffrage") ||
+      l.includes("prix") ||
+      l.endsWith(".xlsx") ||
+      l.endsWith(".xls")
+    );
+  };
+
+  const quotationDocs = (docs || []).filter((d) => isQuotationDoc(d.name));
+
   // 1. Extraction IA depuis les pièces du DAO
   const handleExtractFromDAO = async () => {
-    if (!confirm("L'IA va parcourir les documents du DAO pour extraire le cadre officiel du BPU/DQE. Continuer ?")) {
+    let targetDesc = "parcours automatique du dossier consultation";
+    if (selectedFileId !== "auto") {
+      const f = docs?.find((d) => d.id === selectedFileId);
+      if (f) targetDesc = `le fichier spécifique « ${f.name} »`;
+    } else if (quotationDocs.length > 0) {
+      targetDesc = `le devis dédié identifié « ${quotationDocs[0].name} »`;
+    }
+
+    if (!confirm(`L'IA va extraire le cadre officiel du BPU/DQE depuis ${targetDesc}. Continuer ?`)) {
       return;
     }
     setExtracting(true);
@@ -148,7 +182,11 @@ export default function FinancialOfferEditor({
     try {
       const res = await fetch(`${apiUrl}/api/projects/${projectId}/financial-offer/extract`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         credentials: "include",
+        body: JSON.stringify({
+          drive_file_id: selectedFileId === "auto" ? "" : selectedFileId,
+        }),
       });
       const result = await res.json();
       if (res.ok) {
@@ -229,12 +267,21 @@ export default function FinancialOfferEditor({
       <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-6 shadow-xl border border-slate-800">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30 flex items-center gap-1">
                 <Coins size={12} />
                 Offre Financière & Chiffrage
               </span>
               <span className="text-xs text-slate-400">Devise : {data.devise || "FCFA"}</span>
+              {data.source_document && (
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 max-w-[320px] truncate"
+                  title={`Source d'extraction : ${data.source_document}`}
+                >
+                  <FileCheck size={11} className="shrink-0 text-emerald-400" />
+                  <span className="truncate">Source : {data.source_document}</span>
+                </span>
+              )}
             </div>
             <h2 className="text-xl font-black mt-1 tracking-tight text-white flex items-center gap-2">
               <Calculator className="text-indigo-400" size={22} />
@@ -279,10 +326,32 @@ export default function FinancialOfferEditor({
         )}
       </div>
 
+      {/* Alerte détection de devis spécifique */}
+      {quotationDocs.length > 0 && (
+        <div className="bg-gradient-to-r from-amber-50 to-indigo-50 border border-amber-200/90 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-2.5 text-slate-800">
+            <span className="w-7 h-7 rounded-lg bg-amber-100 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+              <Sparkles size={14} />
+            </span>
+            <div>
+              <p className="font-bold text-slate-900">
+                Fichier de devis / bordereau dédié identifié dans le dossier original
+              </p>
+              <p className="text-slate-600 text-[11px]">
+                « <span className="font-semibold text-slate-900">{quotationDocs.map((d) => d.name).join(", ")}</span> » est détecté et priorisé pour un chiffrage précis et sans bruit.
+              </p>
+            </div>
+          </div>
+          <span className="text-[11px] font-semibold text-indigo-700 bg-white/90 border border-indigo-200 px-2.5 py-1 rounded-xl shrink-0 self-start sm:self-auto flex items-center gap-1">
+            Prise en compte prioritaire active ⭐
+          </span>
+        </div>
+      )}
+
       {/* Barre d'Actions Principale */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         {/* Toggle Vue DQE vs BPU */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto">
+        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200 self-start lg:self-auto">
           <button
             type="button"
             onClick={() => setViewMode("DQE")}
@@ -303,13 +372,37 @@ export default function FinancialOfferEditor({
           </button>
         </div>
 
-        {/* Boutons d'Action */}
+        {/* Boutons d'Action & Sélecteur de Source */}
         <div className="flex flex-wrap items-center gap-2">
+          {/* Sélecteur de document source si pièces disponibles */}
+          {docs && docs.length > 0 && (
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-700">
+              <FileSearch size={13} className="text-slate-500 shrink-0" />
+              <select
+                value={selectedFileId}
+                onChange={(e) => setSelectedFileId(e.target.value)}
+                disabled={extracting || saving || exportingDrive}
+                className="bg-transparent text-slate-800 font-medium focus:outline-none cursor-pointer max-w-[210px] truncate"
+                title="Sélectionnez le document du dossier original à utiliser pour l'extraction"
+              >
+                <option value="auto">✨ Détection auto (recommandé)</option>
+                {docs.map((d) => {
+                  const isDev = isQuotationDoc(d.name);
+                  return (
+                    <option key={d.id} value={d.id}>
+                      {isDev ? "⭐ " : "📄 "} {d.name} {isDev ? "(Devis)" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleExtractFromDAO}
             disabled={extracting || saving || exportingDrive}
-            title="L'IA analyse les PDF du DAO pour extraire automatiquement les chapitres, numéros de prix, libellés et quantités"
+            title="L'IA analyse le fichier de devis ou le DAO pour extraire automatiquement les chapitres, numéros de prix, libellés et quantités"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer disabled:opacity-50"
           >
             <Sparkles size={13} className={extracting ? "animate-spin text-amber-300" : "text-amber-300"} />

@@ -5,16 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"agents-dao-platform/model"
+	"google.golang.org/api/drive/v3"
 	"golang.org/x/oauth2"
 )
 
 type FinancialOfferService interface {
 	GetFinancialOffer(ctx context.Context, projectID string) (*model.FinancialOfferData, error)
-	ExtractFinancialOfferFromDAO(ctx context.Context, token *oauth2.Token, projectID string) (*model.FinancialOfferData, error)
+	ExtractFinancialOfferFromDAO(ctx context.Context, token *oauth2.Token, projectID string, specificFileID string) (*model.FinancialOfferData, error)
 	SaveFinancialOffer(ctx context.Context, projectID string, data *model.FinancialOfferData) error
 	GenerateXlsx(ctx context.Context, projectID string) ([]byte, string, error)
 	ExportFinancialOfferToDrive(ctx context.Context, token *oauth2.Token, projectID string) (string, string, error)
@@ -55,50 +57,157 @@ func (s *financialOfferService) GetFinancialOffer(ctx context.Context, projectID
 	return data, nil
 }
 
-func (s *financialOfferService) ExtractFinancialOfferFromDAO(ctx context.Context, token *oauth2.Token, projectID string) (*model.FinancialOfferData, error) {
+// scoreQuotationFile évalue la probabilité qu'un fichier soit un cadre de devis / BPU / DQE officiel
+func scoreQuotationFile(filename string) int {
+	lower := strings.ToLower(filename)
+	score := 0
+
+	// 1. Termes explicites de chiffrage / devis / bordereau (Priorité maximale)
+	if strings.Contains(lower, "dqe") || strings.Contains(lower, "bpu") ||
+		strings.Contains(lower, "devis") || strings.Contains(lower, "bordereau") ||
+		strings.Contains(lower, "quantitatif") || strings.Contains(lower, "estimatif") ||
+		strings.Contains(lower, "chiffrage") || strings.Contains(lower, "cadre_devis") ||
+		strings.Contains(lower, "cadre devis") || strings.Contains(lower, "cadre_dqe") ||
+		strings.Contains(lower, "cadre dqe") || strings.Contains(lower, "cadre_bpu") ||
+		strings.Contains(lower, "cadre bpu") || strings.Contains(lower, "sous-detail") ||
+		strings.Contains(lower, "sous detail") {
+		score += 120
+	}
+
+	// 2. Extensions généralement dédiées aux devis / tableaux Excel
+	if strings.HasSuffix(lower, ".xlsx") || strings.HasSuffix(lower, ".xls") {
+		score += 60
+	}
+
+	// 3. Termes secondaires associés aux prix et spécifications techniques
+	if strings.Contains(lower, "prix") {
+		score += 35
+	}
+	if strings.Contains(lower, "cadre") {
+		score += 30
+	}
+	if strings.Contains(lower, "cctp") || strings.Contains(lower, "cps") || strings.Contains(lower, "technique") {
+		score += 15
+	}
+
+	// 4. Termes généraux de DAO (Dossier global complet)
+	if strings.Contains(lower, "dao") || strings.Contains(lower, "dpao") || strings.Contains(lower, "rpao") {
+		score += 5
+	}
+
+	return score
+}
+
+type fileCandidate struct {
+	file  *drive.File
+	score int
+}
+
+func (s *financialOfferService) ExtractFinancialOfferFromDAO(ctx context.Context, token *oauth2.Token, projectID string, specificFileID string) (*model.FinancialOfferData, error) {
 	project, err := s.repo.GetProject(projectID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Collecter les documents du dossier 01_Dossier_DAO_Brut sur Google Drive
-	var targetFolderID string
-	for _, f := range project.Folders {
-		if strings.Contains(f.Nom, "01_Dossier_DAO_Brut") || strings.Contains(f.Nom, "DAO_Brut") || f.Categorie == "01_DAO_ORIGINAL" {
-			targetFolderID = f.GoogleFolderID
-			break
-		}
-	}
-
 	var docsToAnalyze []Document
-	if targetFolderID != "" && token != nil {
-		driveFiles, _ := s.drive.ListFolderFiles(ctx, token, targetFolderID)
-		for _, df := range driveFiles {
-			if df.MimeType == "application/vnd.google-apps.folder" {
-				continue
+	var sourceDocNames []string
+
+	// Branche 1 : L'utilisateur a explicitement ciblé un fichier spécifique (ou devis identifié)
+	if specificFileID != "" && token != nil {
+		fMeta, err := s.drive.GetFile(ctx, token, specificFileID)
+		var fileName string
+		if err == nil && fMeta != nil {
+			fileName = fMeta.Name
+		} else {
+			fileName = "Fichier_Devis_Cible"
+		}
+
+		b, mime, err := s.drive.DownloadFile(ctx, token, specificFileID)
+		if err != nil || len(b) == 0 {
+			return nil, fmt.Errorf("impossible de télécharger le fichier cible sélectionné (%s) : %v", fileName, err)
+		}
+
+		convertedDoc, _ := ConvertDocumentToText(Document{
+			Name:     fileName,
+			Bytes:    b,
+			MimeType: mime,
+		})
+		docsToAnalyze = append(docsToAnalyze, convertedDoc)
+		sourceDocNames = append(sourceDocNames, fileName)
+	} else if token != nil {
+		// Branche 2 : Détection intelligente prioritaire dans le dossier 01_Dossier_DAO_Brut
+		var targetFolderID string
+		for _, f := range project.Folders {
+			if strings.Contains(f.Nom, "01_Dossier_DAO_Brut") || strings.Contains(f.Nom, "DAO_Brut") || f.Categorie == "01_DAO_ORIGINAL" {
+				targetFolderID = f.GoogleFolderID
+				break
 			}
-			lower := strings.ToLower(df.Name)
-			// Prioriser CCTP, DQE, BPU, CPS, Devis
-			if strings.Contains(lower, "dqe") || strings.Contains(lower, "bpu") || strings.Contains(lower, "cctp") ||
-				strings.Contains(lower, "prix") || strings.Contains(lower, "devis") || strings.Contains(lower, "dao") {
-				b, mime, err := s.drive.DownloadFile(ctx, token, df.Id)
+		}
+
+		if targetFolderID != "" {
+			driveFiles, _ := s.drive.ListFolderFiles(ctx, token, targetFolderID)
+			var candidates []fileCandidate
+
+			for _, df := range driveFiles {
+				if df.MimeType == "application/vnd.google-apps.folder" {
+					continue
+				}
+				score := scoreQuotationFile(df.Name)
+				if score > 0 {
+					candidates = append(candidates, fileCandidate{file: df, score: score})
+				}
+			}
+
+			// Trier les candidats par pertinence décroissante
+			sort.Slice(candidates, func(i, j int) bool {
+				return candidates[i].score > candidates[j].score
+			})
+
+			// Vérifier si des pièces de devis dédiées existent (score >= 100)
+			hasDedicatedQuotation := len(candidates) > 0 && candidates[0].score >= 100
+
+			var selectedFiles []*drive.File
+			if hasDedicatedQuotation {
+				// Prendre uniquement les fichiers de devis / BPU / DQE dédiés (jusqu'à 2 fichiers ex: BPU + DQE)
+				for _, c := range candidates {
+					if c.score >= 100 && len(selectedFiles) < 2 {
+						selectedFiles = append(selectedFiles, c.file)
+					}
+				}
+			} else if len(candidates) > 0 {
+				// Sinon, se rabattre sur le document DAO principal
+				selectedFiles = append(selectedFiles, candidates[0].file)
+			}
+
+			// Télécharger et convertir les fichiers sélectionnés
+			for _, sf := range selectedFiles {
+				b, mime, err := s.drive.DownloadFile(ctx, token, sf.Id)
 				if err == nil && len(b) > 0 {
-					docsToAnalyze = append(docsToAnalyze, Document{
-						Name:     df.Name,
+					convertedDoc, _ := ConvertDocumentToText(Document{
+						Name:     sf.Name,
 						Bytes:    b,
 						MimeType: mime,
 					})
+					docsToAnalyze = append(docsToAnalyze, convertedDoc)
+					sourceDocNames = append(sourceDocNames, sf.Name)
 				}
 			}
 		}
 	}
 
-	instruction := fmt.Sprintf(`Analyse en détail les pièces du DAO pour le projet « %s » (Acheteur: %s, N°: %s).
+	if len(docsToAnalyze) == 0 {
+		return nil, fmt.Errorf("aucun document de chiffrage ou DAO trouvé dans le dossier original de consultation")
+	}
+
+	sourceDocLabel := strings.Join(sourceDocNames, ", ")
+
+	instruction := fmt.Sprintf(`Tu es l'Expert en Chiffrage Financier et Analyse de DAO.
+Analyse en détail les pièces fournies (notamment la pièce de chiffrage « %s ») pour le projet « %s » (Acheteur: %s, N°: %s).
 Extrais méticuleusement l'intégralité du Cadre du Bordereau des Prix Unitaires (BPU) et du Devis Quantitatif et Estimatif (DQE) :
 - Regroupe par chapitres officiels (ex: Installation de chantier, Terrassements, Corps de chaussée, Pavage, Assainissement, Signalisation, etc.).
-- Pour chaque prix : extrais son numéro officiel, sa désignation détaillée, son unité et sa quantité exacte prescrite.
-- Si un prix unitaire indicatif est présent dans le DAO, indique-le ; sinon mets 0.
-- Respecte le taux de TVA en vigueur au Sénégal (18%%).`, project.Titre, project.Acheteur, project.NumeroDAO)
+- Pour chaque prix : extrais son numéro officiel (ex: 101, 1.1), sa désignation détaillée, son unité (m2, m3, ml, u, fft, etc.) et sa quantité exacte prescrite.
+- Si un prix unitaire indicatif ou prescrit est présent dans le devis, indique-le ; sinon mets 0.
+- Respecte le taux de TVA en vigueur au Sénégal (18%%).`, sourceDocLabel, project.Titre, project.Acheteur, project.NumeroDAO)
 
 	outJSON, err := s.agents.ExecuteAgentTask(ctx, FinancialEstimatorAgent, docsToAnalyze, instruction)
 	if err != nil {
@@ -111,6 +220,7 @@ Extrais méticuleusement l'intégralité du Cadre du Bordereau des Prix Unitaire
 	}
 
 	extracted.ProjectID = project.ID
+	extracted.SourceDocument = sourceDocLabel
 	if extracted.Titre == "" {
 		extracted.Titre = fmt.Sprintf("BPU & DQE - %s", project.Titre)
 	}

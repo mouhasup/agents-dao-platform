@@ -1949,15 +1949,26 @@ func (h *ProjectHandler) ExtractFinancialOffer(c *gin.Context) {
 		return
 	}
 
-	data, err := h.financial.ExtractFinancialOfferFromDAO(c.Request.Context(), token, c.Param("id"))
+	var req struct {
+		DriveFileID string `json:"drive_file_id"`
+	}
+	_ = c.ShouldBindJSON(&req)
+
+	data, err := h.financial.ExtractFinancialOfferFromDAO(c.Request.Context(), token, c.Param("id"), req.DriveFileID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Erreur extraction IA du BPU/DQE: %v", err)})
 		return
 	}
 
+	sourceMsg := "les pièces du DAO"
+	if data.SourceDocument != "" {
+		sourceMsg = fmt.Sprintf("« %s »", data.SourceDocument)
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"message": "Cadre du BPU et DQE extrait avec succès depuis les pièces du DAO !",
-		"data":    data,
+		"message":         fmt.Sprintf("Cadre du BPU et DQE extrait avec succès depuis %s !", sourceMsg),
+		"data":            data,
+		"source_document": data.SourceDocument,
 	})
 }
 

@@ -663,6 +663,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
               <FinancialOfferEditor
                 projectId={projectId}
                 data={financialOffer}
+                docs={docs}
                 onRefresh={async () => {
                   await fetchFinancialOffer();
                   await fetchProject();
