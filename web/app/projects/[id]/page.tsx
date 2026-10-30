@@ -31,6 +31,8 @@ import {
   AlertCircle,
   Calendar,
   Coins,
+  FileSpreadsheet,
+  FolderArchive,
 } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
@@ -176,15 +178,77 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     return () => clearInterval(t);
   }, [project?.statut, fetchProject, fetchCompliance, fetchTechnicalOffer]);
 
+  const getFilesFromDataTransfer = async (dataTransfer: DataTransfer): Promise<File[]> => {
+    const files: File[] = [];
+    if (dataTransfer.items && dataTransfer.items.length > 0) {
+      const queue: any[] = [];
+      for (let i = 0; i < dataTransfer.items.length; i++) {
+        const item = dataTransfer.items[i];
+        if (typeof item.webkitGetAsEntry === "function") {
+          const entry = item.webkitGetAsEntry();
+          if (entry) queue.push(entry);
+        }
+      }
+
+      if (queue.length > 0) {
+        const readEntry = async (entry: any): Promise<void> => {
+          if (entry.isFile) {
+            return new Promise<void>((resolve) => {
+              entry.file(
+                (f: File) => {
+                  files.push(f);
+                  resolve();
+                },
+                () => resolve()
+              );
+            });
+          } else if (entry.isDirectory) {
+            const reader = entry.createReader();
+            const readAllEntries = async (): Promise<any[]> => {
+              let allEntries: any[] = [];
+              while (true) {
+                const batch = await new Promise<any[]>((resolve) => {
+                  reader.readEntries(
+                    (entries: any[]) => resolve(entries),
+                    () => resolve([])
+                  );
+                });
+                if (!batch || batch.length === 0) break;
+                allEntries = allEntries.concat(batch);
+              }
+              return allEntries;
+            };
+            const children = await readAllEntries();
+            for (const child of children) {
+              await readEntry(child);
+            }
+          }
+        };
+
+        for (const entry of queue) {
+          await readEntry(entry);
+        }
+      }
+    }
+
+    if (files.length === 0 && dataTransfer.files.length > 0) {
+      return Array.from(dataTransfer.files);
+    }
+    return files;
+  };
+
   const uploadFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
     if (list.length === 0) return;
     setError(null);
     setUploading(true);
+    const validExtensions = [".pdf", ".xlsx", ".xls", ".docx", ".doc", ".odt", ".rtf", ".txt", ".csv", ".zip", ".png", ".jpg", ".jpeg"];
     try {
       for (const file of list) {
-        if (!file.name.toLowerCase().endsWith(".pdf")) {
-          setError(`« ${file.name} » ignoré : seuls les PDF sont acceptés.`);
+        const lowerName = file.name.toLowerCase();
+        const isValid = validExtensions.some((ext) => lowerName.endsWith(ext));
+        if (!isValid) {
+          setError(`« ${file.name} » ignoré : formats acceptés (PDF, Excel, Word, ZIP, Images).`);
           continue;
         }
         const form = new FormData();
@@ -459,10 +523,13 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
                 setDragOver(true);
               }}
               onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
+              onDrop={async (e) => {
                 e.preventDefault();
                 setDragOver(false);
-                if (!needsAuth) uploadFiles(e.dataTransfer.files);
+                if (!needsAuth) {
+                  const extracted = await getFilesFromDataTransfer(e.dataTransfer);
+                  uploadFiles(extracted);
+                }
               }}
               className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${
                 dragOver ? "border-blue-500 bg-blue-50 scale-[1.02]" : "border-slate-200 hover:border-blue-400 hover:bg-slate-50"
@@ -474,13 +541,13 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
                 <UploadCloud size={28} className="mx-auto text-blue-500" />
               )}
               <p className="text-sm font-semibold text-slate-700 mt-2">
-                {uploading ? "Téléversement vers Drive…" : "Déposez le DAO (PDF)"}
+                {uploading ? "Téléversement vers Drive…" : "Déposez vos pièces de DAO ou Dossier"}
               </p>
-              <p className="text-xs text-slate-400 mt-1">RC, CCAP, CCTP, BPU… — max 30 Mo par fichier</p>
+              <p className="text-xs text-slate-400 mt-1">Fichiers multiples, Dossier ou ZIP (PDF, Excel, Word…) — max 100 Mo</p>
               <input
                 ref={fileInput}
                 type="file"
-                accept="application/pdf,.pdf"
+                accept=".pdf,.xlsx,.xls,.docx,.doc,.odt,.rtf,.txt,.csv,.zip,.png,.jpg,.jpeg"
                 multiple
                 hidden
                 onChange={(e) => e.target.files && uploadFiles(e.target.files)}
@@ -488,17 +555,45 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             </div>
 
             <ul className="mt-4 space-y-2">
-              {docs.map((d) => (
-                <li key={d.id} className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-xs">
-                  <FileText size={14} className="text-rose-500 shrink-0" />
-                  <span className="truncate flex-1 text-slate-700">{d.name}</span>
-                  {d.webViewLink && (
-                    <a href={d.webViewLink} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-blue-600">
-                      <ExternalLink size={12} />
-                    </a>
-                  )}
-                </li>
-              ))}
+              {docs.map((d) => {
+                const lower = d.name.toLowerCase();
+                let icon = <FileText size={14} className="text-rose-500 shrink-0" />;
+                let badge = "bg-rose-50 text-rose-700 border-rose-200";
+                let label = "PDF";
+
+                if (lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".csv")) {
+                  icon = <FileSpreadsheet size={14} className="text-emerald-600 shrink-0" />;
+                  badge = "bg-emerald-50 text-emerald-700 border-emerald-200";
+                  label = "Excel / Devis";
+                } else if (lower.endsWith(".docx") || lower.endsWith(".doc")) {
+                  icon = <FileText size={14} className="text-blue-600 shrink-0" />;
+                  badge = "bg-blue-50 text-blue-700 border-blue-200";
+                  label = "Word";
+                } else if (lower.endsWith(".zip")) {
+                  icon = <FolderArchive size={14} className="text-amber-600 shrink-0" />;
+                  badge = "bg-amber-50 text-amber-700 border-amber-200";
+                  label = "ZIP";
+                } else if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+                  icon = <FileText size={14} className="text-purple-600 shrink-0" />;
+                  badge = "bg-purple-50 text-purple-700 border-purple-200";
+                  label = "Image";
+                }
+
+                return (
+                  <li key={d.id} className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-xs hover:bg-slate-100/80 transition-colors">
+                    {icon}
+                    <span className="truncate flex-1 text-slate-700 font-medium" title={d.name}>{d.name}</span>
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${badge}`}>
+                      {label}
+                    </span>
+                    {d.webViewLink && (
+                      <a href={d.webViewLink} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-blue-600 p-0.5" title="Ouvrir dans Google Drive">
+                        <ExternalLink size={12} />
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
               {docs.length === 0 && !needsAuth && (
                 <li className="text-xs text-slate-400 italic text-center">Aucun document déposé pour l&apos;instant.</li>
               )}

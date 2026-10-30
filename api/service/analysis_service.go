@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +23,7 @@ const DaoFolderKey = "01_Dossier_Consultation_Original"
 var (
 	ErrAnalysisRunning = errors.New("une analyse est déjà en cours pour ce projet")
 	ErrNoDaoFolder     = errors.New("le dossier Drive du DAO est introuvable pour ce projet")
-	ErrNoDaoDocuments  = errors.New("aucun document PDF trouvé dans le dossier du DAO")
+	ErrNoDaoDocuments  = errors.New("aucun document exploitable (PDF, Excel, Word, etc.) trouvé dans le dossier du DAO")
 )
 
 // ConsolidatedAnalysis est le résultat JSON stocké dans Project.AnalyseResultJSON
@@ -55,16 +56,30 @@ func NewAnalysisService(repo ProjectRepository, ds DriveService, as AgentService
 
 func (s *analysisService) DaoFolderID(p *model.Project) string {
 	for _, f := range p.Folders {
-		if f.Categorie == DaoFolderKey || f.Nom == DaoFolderKey {
+		if f.Categorie == DaoFolderKey || f.Nom == DaoFolderKey ||
+			strings.Contains(f.Nom, "01_Dossier_DAO_Brut") || strings.Contains(f.Nom, "DAO_Brut") || f.Categorie == "01_DAO_ORIGINAL" {
 			return f.GoogleFolderID
 		}
 	}
 	return ""
 }
 
-func isAnalysable(mime string) bool {
-	return mime == "application/pdf" ||
-		strings.HasPrefix(mime, "application/vnd.google-apps.document")
+func isAnalysable(name, mime string) bool {
+	if mime == "application/vnd.google-apps.folder" {
+		return false
+	}
+	if mime == "application/pdf" || strings.HasPrefix(mime, "application/vnd.google-apps.") {
+		return true
+	}
+	if strings.HasPrefix(mime, "image/") || strings.HasPrefix(mime, "text/") {
+		return true
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".ods", ".odt", ".csv", ".txt", ".png", ".jpg", ".jpeg":
+		return true
+	}
+	return false
 }
 
 func (s *analysisService) ListDaoDocuments(ctx context.Context, token *oauth2.Token, p *model.Project) ([]*drive.File, error) {
@@ -78,7 +93,7 @@ func (s *analysisService) ListDaoDocuments(ctx context.Context, token *oauth2.To
 	}
 	out := make([]*drive.File, 0, len(files))
 	for _, f := range files {
-		if isAnalysable(f.MimeType) {
+		if isAnalysable(f.Name, f.MimeType) {
 			out = append(out, f)
 		}
 	}
@@ -157,7 +172,8 @@ func (s *analysisService) run(ctx context.Context, token *oauth2.Token, projectI
 			s.fail(projectID, fmt.Errorf("téléchargement de %s : %v", f.Name, err))
 			return
 		}
-		docs = append(docs, Document{Name: f.Name, Bytes: data, MimeType: mime})
+		convertedDoc, _ := ConvertDocumentToText(Document{Name: f.Name, Bytes: data, MimeType: mime})
+		docs = append(docs, convertedDoc)
 		names = append(names, f.Name)
 	}
 

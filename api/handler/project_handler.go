@@ -4,10 +4,13 @@ import (
 	"agents-dao-platform/model"
 	"agents-dao-platform/service"
 	"agents-dao-platform/utils"
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -17,7 +20,10 @@ import (
 	"golang.org/x/oauth2"
 )
 
-const maxDaoUploadBytes = 30 << 20 // 30 Mo
+const (
+	maxCompanyUploadBytes = 30 << 20  // 30 Mo
+	maxDaoUploadBytes     = 100 << 20 // 100 Mo
+)
 
 type ProjectHandler struct {
 	projectRepo  service.ProjectRepository
@@ -95,6 +101,63 @@ func (h *ProjectHandler) ListDaoDocuments(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"documents": files, "has_folder": true})
 }
 
+func isAllowedDaoExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".pdf", ".xlsx", ".xls", ".docx", ".doc", ".odt", ".rtf", ".txt", ".csv", ".png", ".jpg", ".jpeg", ".zip":
+		return true
+	default:
+		return false
+	}
+}
+
+func detectDaoMimeType(filename string) string {
+	ext := strings.ToLower(filepath.Ext(filename))
+	switch ext {
+	case ".pdf":
+		return "application/pdf"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case ".xls":
+		return "application/vnd.ms-excel"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".doc":
+		return "application/msword"
+	case ".csv":
+		return "text/csv"
+	case ".txt":
+		return "text/plain"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".zip":
+		return "application/zip"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func sanitizeDaoFilename(zipPath string) string {
+	clean := filepath.Clean(zipPath)
+	clean = strings.ReplaceAll(clean, "\\", "/")
+	parts := strings.Split(clean, "/")
+	var filtered []string
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" && p != "." && p != ".." {
+			filtered = append(filtered, p)
+		}
+	}
+	if len(filtered) == 0 {
+		return "document_dao"
+	}
+	if len(filtered) > 1 {
+		return strings.Join(filtered, " - ")
+	}
+	return filtered[0]
+}
+
 // UploadDaoDocument gère POST /api/projects/:id/documents (multipart, champ "file")
 func (h *ProjectHandler) UploadDaoDocument(c *gin.Context) {
 	project, err := h.projectRepo.GetProject(c.Param("id"))
@@ -115,17 +178,93 @@ func (h *ProjectHandler) UploadDaoDocument(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxDaoUploadBytes+1<<20)
 	fh, err := c.FormFile("file")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Fichier manquant ou trop volumineux (max 30 Mo)."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Fichier manquant ou trop volumineux (max 100 Mo)."})
 		return
 	}
 	if fh.Size > maxDaoUploadBytes {
-		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Fichier trop volumineux (max 30 Mo)."})
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Fichier trop volumineux (max 100 Mo)."})
 		return
 	}
-	if strings.ToLower(filepath.Ext(fh.Filename)) != ".pdf" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Seuls les fichiers PDF sont acceptés."})
+
+	ext := strings.ToLower(filepath.Ext(fh.Filename))
+	if !isAllowedDaoExt(ext) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Format « %s » non supporté. Formats acceptés : PDF, Excel (.xlsx, .xls), Word (.docx, .doc), CSV, TXT, Images, ZIP.", ext)})
 		return
 	}
+
+	// Cas 1 : Archive ZIP décompressée automatiquement
+	if ext == ".zip" {
+		f, err := fh.Open()
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Lecture de l'archive ZIP impossible."})
+			return
+		}
+		defer f.Close()
+
+		zipBytes, err := io.ReadAll(f)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Impossible de lire le contenu de l'archive ZIP."})
+			return
+		}
+
+		zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Archive ZIP invalide ou corrompue : %v", err)})
+			return
+		}
+
+		var uploadedFiles []gin.H
+		var uploadErrors []string
+
+		for _, zf := range zr.File {
+			base := filepath.Base(zf.Name)
+			if zf.FileInfo().IsDir() || strings.HasPrefix(zf.Name, "__MACOSX/") || strings.HasPrefix(base, "._") || strings.HasPrefix(base, ".") {
+				continue
+			}
+
+			itemExt := strings.ToLower(filepath.Ext(base))
+			if !isAllowedDaoExt(itemExt) || itemExt == ".zip" {
+				continue
+			}
+
+			rc, err := zf.Open()
+			if err != nil {
+				uploadErrors = append(uploadErrors, fmt.Sprintf("%s : lecture impossible", base))
+				continue
+			}
+
+			mime := detectDaoMimeType(base)
+			cleanName := sanitizeDaoFilename(zf.Name)
+
+			up, err := h.driveService.UploadFile(c.Request.Context(), token, folderID, cleanName, mime, rc)
+			_ = rc.Close()
+			if err != nil {
+				uploadErrors = append(uploadErrors, fmt.Sprintf("%s : %v", cleanName, err))
+			} else if up != nil {
+				uploadedFiles = append(uploadedFiles, gin.H{
+					"id":   up.Id,
+					"name": up.Name,
+					"size": up.Size,
+				})
+			}
+		}
+
+		if len(uploadedFiles) == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "Aucun document exploitable (PDF, Excel, Word, etc.) trouvé dans l'archive ZIP.",
+			})
+			return
+		}
+
+		c.JSON(http.StatusCreated, gin.H{
+			"message": fmt.Sprintf("Archive ZIP décompressée avec succès : %d fichier(s) téléversé(s) sur Drive.", len(uploadedFiles)),
+			"files":   uploadedFiles,
+			"errors":  uploadErrors,
+		})
+		return
+	}
+
+	// Cas 2 : Fichier individuel (PDF, Excel, Word, Image, CSV, etc.)
 	f, err := fh.Open()
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Lecture du fichier impossible."})
@@ -133,7 +272,8 @@ func (h *ProjectHandler) UploadDaoDocument(c *gin.Context) {
 	}
 	defer f.Close()
 
-	uploaded, err := h.driveService.UploadFile(c.Request.Context(), token, folderID, filepath.Base(fh.Filename), "application/pdf", f)
+	mime := detectDaoMimeType(fh.Filename)
+	uploaded, err := h.driveService.UploadFile(c.Request.Context(), token, folderID, filepath.Base(fh.Filename), mime, f)
 	if err != nil {
 		h.handleDriveError(c, err)
 		return
@@ -524,7 +664,7 @@ func (h *ProjectHandler) UploadCompanyDocument(c *gin.Context) {
 		_ = h.projectRepo.UpdateCompanyProfile(profile)
 	}
 
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxDaoUploadBytes+1<<20)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxCompanyUploadBytes+1<<20)
 	fh, err := c.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Fichier manquant ou trop volumineux (max 30 Mo)"})
